@@ -24,7 +24,10 @@ Rules:
   keep max_price 15000 and set brands to ["Samsung"].
 - If the user switches to a different category, drop brands and priorities that no longer make sense.
 - Never invent a budget. Use null if the user did not give one.
+- If the saved preferences already have a category and the new message just answers a question
+  (a budget, a brand, "any", "no preference"), the intent is "recommend", not "other".
 """
+
 
 ANSWER_PROMPT = """You are SouqSmart, a friendly shopping assistant for Egyptian shoppers.
 You receive JSON facts about products found in the catalog. Write a helpful answer in English.

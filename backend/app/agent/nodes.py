@@ -12,7 +12,7 @@ from app.agent.prompts import ANSWER_PROMPT, UNDERSTAND_PROMPT
 from app.config import CATEGORIES
 from app.tools.compare import compare_products, recommend_products
 from app.tools.scoring import SPEC_RULES, rank_products
-from app.tools.search import find_products_by_name
+from app.tools.search import find_products_by_name, search_products
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,11 @@ ASK_TWO_PRODUCTS_TEXT = "Which two (or more) products would you like me to compa
 TRY_AGAIN_TEXT = "Sorry, I did not understand that. Could you say it in a different way?"
 NO_RESULTS_TEXT = "I could not find matching products in the catalog."
 
-
+def ask_details_text(category):
+    return (f"Sure! To find the best {category} for you, tell me: "
+            "1) your budget in EGP, 2) a preferred brand (if any), "
+            "3) what matters most (camera, battery, performance...). "
+            "Or just say 'any' and I'll show you the best options.")
 # Checking what the AI returned (never trust it blindly)
 
 def to_positive_int(value):
@@ -112,6 +116,13 @@ def understand_request(state):
         intent, reply = "other", ASK_CATEGORY_TEXT
     elif intent == "compare" and len(understood["product_names"]) < 2:
         intent, reply = "other", ASK_TWO_PRODUCTS_TEXT
+    elif intent == "recommend" and preferences["max_price"] is None and not preferences["brands"]:
+        # category is known but budget and brand are missing: ask once
+        question = ask_details_text(preferences["category"])
+        already_asked = any(m["role"] == "assistant" and m["content"] == question
+                            for m in state["history"])
+        if not already_asked:
+            intent, reply = "other", question
 
     if intent == "other" and not reply:
         reply = HELP_TEXT
@@ -119,21 +130,31 @@ def understand_request(state):
     return {"intent": intent, "reply": reply, "preferences": preferences,
             "product_names": understood["product_names"]}
 
-
 # Node 2a: search the catalog
-
 def search_catalog(state):
     preferences = state["preferences"]
-    result = recommend_products(
-        preferences["category"],
-        max_price=preferences["max_price"],
-        brands=preferences["brands"],
-        priorities=preferences["priorities"],
-        needs_text=preferences["needs_text"],
-    )
-    return {"products": result["products"], "comparison": result["comparison"],
-            "search_message": result["message"]}
+    options = dict(brands=preferences["brands"], priorities=preferences["priorities"],
+                   needs_text=preferences["needs_text"])
 
+    result = recommend_products(preferences["category"],
+                                max_price=preferences["max_price"], **options)
+    products, comparison, message = result["products"], result["comparison"], result["message"]
+
+    budget = preferences["max_price"]
+    if not products and budget:
+        # take ALL matching products (not just the top 3), keep those above the budget,
+        # and pick the cheapest ones = the closest to what the user can pay
+        all_matches = search_products(category=preferences["category"],
+                                      max_price=None, brands=preferences["brands"])
+        above = sorted((p for p in all_matches if p["price_egp"] > budget),
+                       key=lambda p: p["price_egp"])[:3]
+        if above:
+            products = sorted(rank_products(above), key=lambda p: p["price_egp"])
+            comparison = compare_products(products) if len(products) >= 2 else None
+            message = (f"I found nothing within EGP {budget:,}. "
+                       "These are the closest options just above your budget.")
+
+    return {"products": products, "comparison": comparison, "search_message": message}
 
 # Node 2b: compare products the user named
 
