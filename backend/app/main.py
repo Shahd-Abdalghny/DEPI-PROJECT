@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import API_PREFIX, FRONTEND_ORIGINS
 from app.database.connection import get_connection
 from app.database.models import create_tables
-from app.routes import analytics, chat, health, products
+from app.routes import analytics, auth, chat, health, products
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -34,6 +34,7 @@ app.add_middleware(
 )
 
 app.include_router(health.router, prefix=API_PREFIX)
+app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(products.router, prefix=API_PREFIX)
 app.include_router(chat.router, prefix=API_PREFIX)
 app.include_router(analytics.router, prefix=API_PREFIX)

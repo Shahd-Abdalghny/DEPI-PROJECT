@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS request_logs (
     response_time_ms  REAL NOT NULL,
     cache_hit         INTEGER NOT NULL,
     compared_products TEXT NOT NULL,
-    is_error          INTEGER NOT NULL DEFAULT 0
+    is_error          INTEGER NOT NULL DEFAULT 0,
+    user_id           TEXT,
+    user_email        TEXT
 )
 """
 
@@ -40,4 +42,11 @@ def create_tables(connection):
     """Create the tables if they do not exist yet. Safe to call many times."""
     connection.execute(CREATE_PRODUCTS_TABLE)
     connection.execute(CREATE_REQUEST_LOGS_TABLE)
+
+    # Add identity fields to existing databases without discarding prior monitoring data.
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(request_logs)")}
+    if "user_id" not in columns:
+        connection.execute("ALTER TABLE request_logs ADD COLUMN user_id TEXT")
+    if "user_email" not in columns:
+        connection.execute("ALTER TABLE request_logs ADD COLUMN user_email TEXT")
     connection.commit()

@@ -1,11 +1,28 @@
-// Every call to the backend is here, so the rest of the app never writes a URL.
+// Centralize API calls and attach the signed-in shopper token where required.
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const BASE = `${API_URL}/api/v1`;
+const TOKEN_KEY = "souqsmartSessionToken";
+
+export function getSessionToken() {
+  return sessionStorage.getItem(TOKEN_KEY) || "";
+}
+
+export function saveSessionToken(token) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearSessionToken() {
+  sessionStorage.removeItem(TOKEN_KEY);
+}
 
 async function request(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getSessionToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   let response;
   try {
-    response = await fetch(`${BASE}${path}`, options);
+    response = await fetch(`${BASE}${path}`, { ...options, headers });
   } catch {
     throw new Error("Cannot reach the server. Is the backend running?");
   }
@@ -17,6 +34,18 @@ async function request(path, options = {}) {
     throw error;
   }
   return data;
+}
+
+export function signInWithGoogle(credential) {
+  return request("/auth/google", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credential }),
+  });
+}
+
+export function fetchCurrentUser() {
+  return request("/auth/me");
 }
 
 export function sendChatMessage(sessionId, message) {
@@ -33,4 +62,14 @@ export function fetchProducts() {
 
 export function fetchAnalytics(adminPassword) {
   return request("/analytics", { headers: { "X-Admin-Password": adminPassword } });
+}
+
+export function fetchMonitoring(adminPassword) {
+  return request("/monitoring", { headers: { "X-Admin-Password": adminPassword } });
+}
+
+export function checkLangfuse(adminPassword) {
+  return request("/monitoring/langfuse/check", {
+    headers: { "X-Admin-Password": adminPassword },
+  });
 }

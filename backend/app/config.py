@@ -34,3 +34,18 @@ FRONTEND_ORIGINS = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://l
 
 # The embedding model used for semantic search 
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+
+
+# Google sign-in uses a server-signed session token; keep the signing secret out of Git.
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+if not JWT_SECRET:
+    raise ValueError("JWT_SECRET is not configured.")
+TOKEN_ALGORITHM = "HS256"
+SESSION_TOKEN_TTL_SECONDS = int(os.getenv("SESSION_TOKEN_TTL_SECONDS", str(24 * 60 * 60)))
+
+# Langfuse stays optional so local development works without tracing credentials.
+LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
+LANGFUSE_BASE_URL = os.getenv("LANGFUSE_BASE_URL", "https://cloud.langfuse.com")
+LANGFUSE_ENABLED = bool(LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY)

@@ -12,18 +12,20 @@ logger = logging.getLogger(__name__)
 
 
 def log_request(query_text, category, max_price, response_time_ms, cache_hit,
-                compared_products, is_error=False):
+                compared_products, is_error=False, user=None):
     """Save one request. A logging problem must never break the user's request."""
+    user = user or {}
     connection = get_connection()
     try:
         connection.execute(
             """
             INSERT INTO request_logs
-                (query_text, category, max_price, response_time_ms, cache_hit, compared_products, is_error)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (query_text, category, max_price, response_time_ms, cache_hit, compared_products, is_error, user_id, user_email)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (query_text, category, max_price, response_time_ms,
-             1 if cache_hit else 0, json.dumps(compared_products), 1 if is_error else 0),
+             1 if cache_hit else 0, json.dumps(compared_products), 1 if is_error else 0,
+             user.get("sub"), user.get("email")),
         )
         connection.commit()
     except sqlite3.Error as error:
@@ -48,6 +50,8 @@ def get_analytics_summary():
             SELECT COUNT(*) AS total,
                    COALESCE(SUM(cache_hit), 0) AS cache_hits,
                    COALESCE(SUM(is_error), 0) AS errors,
+                   COUNT(DISTINCT COALESCE(user_email, 'anonymous')) AS unique_users,
+                   AVG(CASE WHEN is_error = 0 THEN response_time_ms END) AS avg_response_ms,
                    AVG(CASE WHEN cache_hit = 1 AND is_error = 0 THEN response_time_ms END) AS avg_cached_ms,
                    AVG(CASE WHEN cache_hit = 0 AND is_error = 0 THEN response_time_ms END) AS avg_uncached_ms
             FROM request_logs
@@ -70,8 +74,13 @@ def get_analytics_summary():
             GROUP BY name ORDER BY count DESC, MAX(id) DESC LIMIT 5
         """)
 
+        top_users = fetch_all(connection, """
+            SELECT COALESCE(user_email, 'anonymous') AS name, COUNT(*) AS count
+            FROM request_logs GROUP BY name ORDER BY count DESC LIMIT 5
+        """)
+
         recent_requests = fetch_all(connection, """
-            SELECT created_at, query_text, category, response_time_ms, cache_hit, is_error
+            SELECT created_at, query_text, category, response_time_ms, cache_hit, is_error, user_email
             FROM request_logs ORDER BY id DESC LIMIT 10
         """)
 
@@ -96,6 +105,10 @@ def get_analytics_summary():
         "cache_hits": totals["cache_hits"],
         "cache_hit_rate_percent": hit_rate,
         "error_count": totals["errors"],
+        "unique_users": totals["unique_users"],
+        "error_rate_percent": round(100 * totals["errors"] / total, 1) if total else 0,
+        "avg_response_ms": round_or_none(totals["avg_response_ms"]),
+        "top_users": top_users,
         "avg_response_ms_cached": round_or_none(totals["avg_cached_ms"]),
         "avg_response_ms_uncached": round_or_none(totals["avg_uncached_ms"]),
         "requests_per_day": list(reversed(requests_per_day)),  # oldest day first
