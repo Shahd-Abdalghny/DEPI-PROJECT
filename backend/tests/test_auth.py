@@ -21,7 +21,7 @@ def test_expired_or_tampered_tokens_are_rejected():
     assert expired_error.value.status_code == 401
 
     with pytest.raises(HTTPException) as wrong_signature:
-        auth.decode_session_token(jwt.encode(USER, "not-the-secret", algorithm="HS256"))
+        auth.decode_session_token(jwt.encode(USER, "not-the-secret-but-long-enough-for-hs256-signing", algorithm="HS256"))
     assert wrong_signature.value.status_code == 401
 
 

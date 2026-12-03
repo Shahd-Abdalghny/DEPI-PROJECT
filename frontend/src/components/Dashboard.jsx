@@ -33,10 +33,13 @@ export default function Dashboard({ data }) {
     <div>
       <div className="tiles">
         <Tile label="Total searches" value={data.total_requests} />
+        <Tile label="Unique users" value={data.unique_users} />
         <Tile label="Cache hit rate" value={`${data.cache_hit_rate_percent}%`} />
         <Tile label="Avg time (cached)" value={showMs(data.avg_response_ms_cached)} />
         <Tile label="Avg time (not cached)" value={showMs(data.avg_response_ms_uncached)} />
         <Tile label="Errors" value={data.error_count} />
+        <Tile label="Error rate" value={`${data.error_rate_percent}%`} />
+        <Tile label="Avg time (all)" value={showMs(data.avg_response_ms)} />
       </div>
 
       <div className="panels">
@@ -44,21 +47,23 @@ export default function Dashboard({ data }) {
         <BarList title="Top categories" rows={data.top_categories} labelKey="name" />
         <BarList title="Top searches" rows={data.top_queries} labelKey="name" />
         <BarList title="Most compared products" rows={data.most_compared_products} labelKey="name" />
+        <BarList title="Most active users" rows={data.top_users || []} labelKey="name" />
       </div>
 
       <div className="panel">
-        <h3>Recent requests</h3>
+        <h3>Request log</h3>
         {data.recent_requests.length === 0 && <p className="small">No requests yet.</p>}
         {data.recent_requests.length > 0 && (
           <div className="table-wrap">
             <table className="comparison">
               <thead>
-                <tr><th>Time (UTC)</th><th>Question</th><th>Category</th><th>Time</th><th>Result</th></tr>
+                <tr><th>Time (UTC)</th><th>User</th><th>Question</th><th>Category</th><th>Time</th><th>Result</th></tr>
               </thead>
               <tbody>
                 {data.recent_requests.map((row, index) => (
                   <tr key={index}>
                     <td>{row.created_at}</td>
+                    <td>{row.user_email || "anonymous"}</td>
                     <td>{row.query_text}</td>
                     <td>{row.category ?? "-"}</td>
                     <td>{row.response_time_ms} ms</td>

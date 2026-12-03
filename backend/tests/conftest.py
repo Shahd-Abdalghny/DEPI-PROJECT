@@ -5,12 +5,44 @@
 #   - a fake AI, so tests do not need a Groq key and always give the same answers
 
 import json
+import re
 
 import pytest
 
 from app.agent import memory
 from app.database.connection import get_connection
 from app.database.seed import seed_database
+
+
+class WordCountEmbedding:
+    """Small deterministic embeddings keep tests independent of model downloads."""
+
+    def __call__(self, input):
+        vectors = []
+        for text in input:
+            vector = [0.0] * 64
+            for word in re.findall(r"[a-z]+", text.lower()):
+                vector[sum(map(ord, word)) % 64] += 1.0
+            vectors.append(vector)
+        return vectors
+
+    def name(self):
+        return "word-count-test"
+
+    def embed_query(self, input):
+        return self(input)
+
+    def is_legacy(self):
+        return False
+
+
+@pytest.fixture(autouse=True)
+def use_fake_embeddings(monkeypatch, tmp_path):
+    """Tests must not download or modify the real Chroma model/index."""
+    from app.tools import semantic
+
+    monkeypatch.setattr(semantic, "get_embedding_function", lambda: WordCountEmbedding())
+    monkeypatch.setattr(semantic, "CHROMA_PATH", tmp_path / "chroma")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -21,6 +53,16 @@ def use_temporary_database(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("app.database.connection.DATABASE_PATH", temporary_file)
         seed_database()
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def disable_langfuse_for_tests():
+    """Tests must never send real traces, even when .env has Langfuse keys."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("app.config.LANGFUSE_ENABLED", False)
+        patch.setattr("app.observability.LANGFUSE_ENABLED", False)
+        patch.setattr("app.observability._client", None)
         yield
 
 

@@ -8,6 +8,7 @@ from app.agent.agent import answer_message
 from app.agent.llm import LLMNotConfiguredError
 from app.auth import current_user
 from app.monitoring import log_request
+from app.observability import chat_trace
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -29,22 +30,41 @@ def chat(request: ChatRequest, user=Depends(current_user)):
     if not message:
         raise HTTPException(status_code=400, detail="The message must not be empty.")
 
-    try:
-        result, came_from_cache = answer_message(request.session_id, message)
-    except LLMNotConfiguredError:
-        log_request(message, None, None, milliseconds_since(start_time), False, [], is_error=True, user=user)
-        raise HTTPException(
-            status_code=503,
-            detail="The AI service is not configured. Set GROQ_API_KEY and restart the server.",
-        )
-    except Exception:
-        logger.exception("Chat request failed")
-        log_request(message, None, None, milliseconds_since(start_time), False, [], is_error=True, user=user)
-        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")
+    with chat_trace(user, request.session_id, message) as trace:
+        try:
+            result, came_from_cache = answer_message(request.session_id, message)
+        except LLMNotConfiguredError:
+            log_request(message, None, None, milliseconds_since(start_time), False, [],
+                        is_error=True, user=user)
+            if trace:
+                trace.update(level="ERROR", status_message="AI is not configured")
+            raise HTTPException(
+                status_code=503,
+                detail="The AI service is not configured. Set GROQ_API_KEY and restart the server.",
+            )
+        except Exception:
+            logger.exception("Chat request failed")
+            log_request(message, None, None, milliseconds_since(start_time), False, [],
+                        is_error=True, user=user)
+            if trace:
+                trace.update(level="ERROR", status_message="Unexpected chat error")
+            raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")
 
-    response_time_ms = milliseconds_since(start_time)
-    compared_names = [product["name"] for product in result["products"]] if result["comparison"] else []
-    log_request(message, result["preferences"]["category"], result["preferences"]["max_price"],
-                response_time_ms, came_from_cache, compared_names, user=user)
+        response_time_ms = milliseconds_since(start_time)
+        compared_names = ([product["name"] for product in result["products"]]
+                          if result["comparison"] else [])
+        log_request(message, result["preferences"]["category"], result["preferences"]["max_price"],
+                    response_time_ms, came_from_cache, compared_names, user=user)
 
-    return {**result, "cached": came_from_cache, "response_time_ms": response_time_ms}
+        if trace:
+            trace.update(
+                output=result["reply"],
+                metadata={
+                    "cached": came_from_cache,
+                    "response_time_ms": response_time_ms,
+                    "product_count": len(result["products"]),
+                    "category": result["preferences"]["category"],
+                },
+            )
+
+        return {**result, "cached": came_from_cache, "response_time_ms": response_time_ms}

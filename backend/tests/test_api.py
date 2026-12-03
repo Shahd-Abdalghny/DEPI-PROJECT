@@ -4,7 +4,11 @@ import pytest
 import redis
 from fastapi.testclient import TestClient
 
+from app import config
+from app.auth import create_session_token
 from app.main import app
+
+TEST_USER = {"sub": "test-user-1", "email": "tester@example.com", "name": "Tester", "picture": None}
 
 PHONE_REQUEST = {
     "intent": "recommend", "category": "phones", "max_price": 15000,
@@ -20,7 +24,12 @@ def answer_using_first_product(messages):
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    # New chat/auth integration tests use an isolated signed-in test identity.
+    headers = {
+        "Authorization": f"Bearer {create_session_token(TEST_USER)}",
+        "X-Admin-Password": config.ADMIN_PASSWORD,
+    }
+    return TestClient(app, headers=headers)
 
 
 def send_chat(client, session_id, message):

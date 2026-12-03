@@ -1,6 +1,7 @@
 from openai import OpenAI
 
 from app import config
+from app.observability import llm_generation
 
 
 class LLMNotConfiguredError(Exception):
@@ -25,7 +26,18 @@ def ask_llm(messages, json_mode=False):
     if json_mode:
         extra_options["response_format"] = {"type": "json_object"}
 
-    response = client.chat.completions.create(
-        model=config.GROQ_MODEL, messages=messages, **extra_options
-    )
-    return response.choices[0].message.content
+    with llm_generation("groq-chat", config.GROQ_MODEL, messages) as generation:
+        response = client.chat.completions.create(
+            model=config.GROQ_MODEL, messages=messages, **extra_options
+        )
+        content = response.choices[0].message.content
+        if generation:
+            usage = getattr(response, "usage", None)
+            details = {}
+            if usage is not None:
+                if getattr(usage, "prompt_tokens", None) is not None:
+                    details["input_tokens"] = usage.prompt_tokens
+                if getattr(usage, "completion_tokens", None) is not None:
+                    details["output_tokens"] = usage.completion_tokens
+            generation.update(output=content, usage_details=details)
+        return content
